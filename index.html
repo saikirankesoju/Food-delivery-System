@@ -1,0 +1,1720 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gourmet Go - Local Food Delivery & Tracking</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Inter font for better typography -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f7f9;
+        }
+    </style>
+    <script type="module">
+        // --- LOCAL DATABASE SETUP (localStorage) ---
+        
+        /**
+         * Generates a persistent unique ID for the current local session.
+         */
+        let userId = localStorage.getItem('localUserId') || crypto.randomUUID();
+        localStorage.setItem('localUserId', userId); 
+        
+        /**
+         * Stores the user's display name locally.
+         */
+        let userDisplayName = localStorage.getItem('localUserDisplayName') || 'Guest';
+
+        // --- APPLICATION STATE ---
+        const state = {
+            currentPage: 'login', 
+            cartItems: [],
+            currentOrderId: null,
+            orderStatus: null,
+            isAuthReady: false, // Tracks if local setup is complete
+            
+            // --- Auth State ---
+            loginUserId: '',
+            loginPassword: '',
+            registerFullName: '',
+            registerUserId: '',
+            registerPassword: '',
+            
+            forgotMobileNumber: '',
+            otpInput: '',
+            otpSent: false,
+            // -----------------------
+            
+            // --- NEW: Filter State ---
+            currentFilter: 'All', 
+            // -------------------------
+            
+            // State for comprehensive address input
+            fullNameInput: '',
+            addressInput: '',
+            cityInput: '',
+            pincodeInput: '',
+            deliveryPhoneInput: '',
+            
+            selectedPaymentMethod: 'UPI',
+            paymentDetailsInput: '',
+            
+            // Discount State
+            discountCode: '',
+            discountApplied: false,
+            discountRate: 0,
+            
+            // State for displaying tracking details
+            trackingFullAddress: null,
+            trackingFullName: null,
+            trackingCity: null,
+            trackingPincode: null,
+            trackingDeliveryPhone: null,
+            trackingPaymentMethod: null,
+            trackingPaymentDetails: null,
+            trackingDiscountApplied: false,
+            
+            // Previous Orders State
+            previousOrders: [],
+            isFetchingOrders: false,
+            
+            // Interval ID for local tracking simulation
+            orderUnsubscribe: null,
+        };
+
+        // --- MOCK DATA ---
+        const restaurants = [
+            { id: 'r1', name: 'Telangana Spices', rating: 4.8, type: 'Telangana Cuisine', deliveryTime: 30, openTime: '11:00 AM', closeTime: '11:00 PM' },
+            { id: 'r2', name: 'North Indian Kitchen', rating: 4.5, type: 'North Indian', deliveryTime: 45, openTime: '12:00 PM', closeTime: '10:30 PM' },
+            { id: 'r3', name: 'South Indian Delight', rating: 4.9, type: 'South Indian', deliveryTime: 25, openTime: '08:00 AM', closeTime: '09:00 PM' },
+            { id: 'r4', name: 'The Biryani House', rating: 4.7, type: 'Hyderabadi', deliveryTime: 40, openTime: '10:30 AM', closeTime: '11:30 PM' },
+            { id: 'r5', name: 'Mughlai Treat', rating: 4.6, type: 'North Indian', deliveryTime: 50, openTime: '01:00 PM', closeTime: '10:00 PM' },
+            { id: 'r6', name: 'Coastal Flavours', rating: 4.4, type: 'Andhra/Coastal', deliveryTime: 35, openTime: '11:30 AM', closeTime: '09:30 PM' },
+            { id: 'r7', name: 'Street Chaat Corner', rating: 4.2, type: 'Fast Food/Snacks', deliveryTime: 20, openTime: '04:00 PM', closeTime: '10:00 PM' },
+            { id: 'r8', name: 'Pure Veg Bhavan', rating: 4.3, type: 'Vegetarian', deliveryTime: 30, openTime: '09:00 AM', closeTime: '10:00 PM' },
+            { id: 'r9', name: 'Dhaba Style Curries', rating: 4.5, type: 'Punjabi', deliveryTime: 55, openTime: '12:30 PM', closeTime: '11:30 PM' },
+            { id: 'r10', name: 'Gourmet Grill', rating: 4.1, type: 'Kebab & Tandoor', deliveryTime: 45, openTime: '03:00 PM', closeTime: '11:00 PM' },
+            { id: 'r11', name: 'Breakfast Titans', rating: 4.0, type: 'South Indian', deliveryTime: 20, openTime: '07:00 AM', closeTime: '12:00 PM' },
+            { id: 'r12', name: 'Sattvic Kitchen', rating: 4.9, type: 'Vegan/Healthy', deliveryTime: 30, openTime: '10:00 AM', closeTime: '08:00 PM' },
+        ];
+        
+        // Indian Payment Methods (5 methods)
+        const mockPaymentMethods = [
+            { id: 'Card', name: 'Credit/Debit Card (Visa/Mastercard)', icon: '💳' },
+            { id: 'UPI', name: 'UPI (Unified Payments Interface)', icon: '📱' },
+            { id: 'Netbanking', name: 'Net Banking', icon: '🏦' },
+            { id: 'Wallet', name: 'Digital Wallet (Paytm/MobiKwik)', icon: '👛' },
+            { id: 'COD', name: 'Cash On Delivery', icon: '💰' },
+        ];
+
+        /**
+         * Generates exactly 100 mock menu items and distributes them among the restaurants.
+         * @returns {Object} A map of restaurant IDs to an array of menu items.
+         */
+        const generateMockMenuItems = () => {
+            const items = {};
+            const baseItems = [
+                { name: "Hyderabadi Biryani", category: "Non-Veg" }, { name: "Sarva Pindi", category: "Veg" },
+                { name: "Gongura Pappu", category: "Vegan" }, { name: "Butter Chicken", category: "Non-Veg" },
+                { name: "Masala Dosa", category: "Veg" }, { name: "Chicken Tikka Masala", category: "Non-Veg" },
+                { name: "Paneer Makhani", category: "Veg" }, { name: "Mutton Curry", category: "Non-Veg" },
+                { name: "Idli Sambar", category: "Vegan" }, { name: "Veggie Thali", category: "Veg" },
+                { name: "Tandoori Naan", category: "Veg" }, { name: "Palak Paneer", category: "Vegan" },
+                { name: "Upma Special", category: "Vegan" }, { name: "Mirchi Bajji (Telangana)", category: "Veg" },
+                { name: "Aloo Gobi", category: "Vegan" }, { name: "Rajma Chawal", category: "Veg" },
+                { name: "Chole Bhature", category: "Vegan" }, { name: "Vada Pav", category: "Veg" },
+                { name: "Rasam Rice", category: "Vegan" }, { name: "Plain Roti", category: "Vegan" },
+                { name: "Dal Tadka", category: "Veg" }, { name: "Shahi Paneer", category: "Veg" },
+                { name: "Gulab Jamun", category: "Veg" }, { name: "Mango Lassi", category: "Veg" },
+                { name: "Double Ka Meetha", category: "Veg" }, { name: "Samosa Chaat", category: "Veg" },
+                { name: "Lemon Rice", category: "Vegan" }, { name: "Chicken Kebab Skewers", category: "Non-Veg" },
+                { name: "Kadai Vegetable", category: "Veg" }, { name: "Pesarattu", category: "Vegan" }
+            ];
+            const restaurantIds = restaurants.map(r => r.id);
+            let itemIdCounter = 1;
+
+            for (const rId of restaurantIds) {
+                items[rId] = [];
+            }
+
+            for (let i = 0; i < 100; i++) {
+                const baseItem = baseItems[i % baseItems.length];
+                const baseName = baseItem.name;
+                const category = baseItem.category;
+                
+                let description;
+                const restaurantId = restaurantIds[i % restaurantIds.length];
+                
+                const r = restaurants.find(res => res.id === restaurantId);
+                const type = r ? r.type : 'Regional Specialty';
+
+                description = `Delicious ${type} style ${baseName.toLowerCase()}.`;
+
+                const item = {
+                    id: `i${itemIdCounter++}`,
+                    name: `${baseName} (Specialty ${i + 1})`,
+                    price: parseFloat((150 + Math.random() * 300).toFixed(2)), 
+                    description: description,
+                    category: category
+                };
+                
+                items[restaurantId].push(item);
+            }
+            return items;
+        };
+
+        const menuItems = generateMockMenuItems();
+
+        // --- LOCAL STORAGE DB FUNCTIONS ---
+
+        /**
+         * Retrieves all orders from localStorage.
+         * @returns {Array} List of orders.
+         */
+        const getOrdersFromLocalDB = () => {
+            try {
+                const ordersJson = localStorage.getItem('localOrders');
+                return ordersJson ? JSON.parse(ordersJson) : [];
+            } catch (e) {
+                console.error("Error reading local storage orders:", e);
+                return [];
+            }
+        };
+
+        /**
+         * Saves the entire list of orders back to localStorage.
+         * @param {Array} orders - The array of orders to save.
+         */
+        const saveOrdersToLocalDB = (orders) => {
+            try {
+                localStorage.setItem('localOrders', JSON.stringify(orders));
+            } catch (e) {
+                console.error("Error writing local storage orders:", e);
+            }
+        };
+
+        /**
+         * Saves a single new or updated order to localStorage.
+         * @param {Object} orderData - The order data.
+         * @param {string | null} [orderId] - Optional ID for updating an existing order.
+         * @returns {string} The ID of the saved order.
+         */
+        const saveOrderToLocalDB = (orderData, orderId = null) => {
+            let orders = getOrdersFromLocalDB();
+            if (orderId) {
+                const index = orders.findIndex(o => o.id === orderId);
+                if (index !== -1) {
+                    // Update only specific fields for existing order
+                    orders[index] = { ...orders[index], ...orderData };
+                }
+            } else {
+                // Generate a new unique ID for the order
+                const newId = `order-${crypto.randomUUID()}`;
+                orderData.id = newId;
+                // Use ISO string for local persistence of timestamp
+                orderData.timestamp = new Date().toISOString(); 
+                orders.push(orderData);
+                orderId = newId;
+            }
+            saveOrdersToLocalDB(orders);
+            return orderId;
+        };
+
+
+        // --- UTILITY FUNCTIONS ---
+        
+        /**
+         * Helper function to get cart item quantity for a menu item ID.
+         */
+        const getCartQuantity = (itemId) => {
+            const cartItem = state.cartItems.find(item => item.id === itemId);
+            return cartItem ? cartItem.quantity : 0;
+        };
+
+
+        /**
+         * Sets the menu filter and re-renders.
+         */
+        window.setFilter = (filter) => {
+            state.currentFilter = filter;
+            render();
+        };
+
+        /**
+         * Gets Tailwind classes for the food category color placeholder.
+         */
+        const getCategoryColors = (category) => {
+            switch (category) {
+                case 'Veg':
+                    return { bg: 'bg-green-100', text: 'text-green-700', border: 'border-green-300' };
+                case 'Non-Veg':
+                    return { bg: 'bg-red-100', text: 'text-red-700', border: 'border-red-300' };
+                case 'Vegan':
+                    return { bg: 'bg-teal-100', text: 'text-teal-700', border: 'border-teal-300' };
+                default:
+                    return { bg: 'bg-gray-100', text: 'text-gray-700', border: 'border-gray-300' };
+            }
+        };
+
+        /**
+         * Utility to get input prompt/placeholder based on payment method
+         */
+        const getPaymentInputDetails = (methodId) => {
+            switch (methodId) {
+                case 'Card':
+                    return { label: 'Card Number (16 Digits)', placeholder: 'e.g., 4111222233334444', type: 'text', pattern: '[0-9]{16}', value: state.paymentDetailsInput };
+                case 'UPI':
+                    return { label: 'UPI ID (VPA)', placeholder: 'e.g., name@bank', type: 'text', pattern: '.*@.*', value: state.paymentDetailsInput };
+                case 'Netbanking':
+                    return { label: 'Bank Name/ID', placeholder: 'e.g., HDFC Bank or Customer ID', type: 'text', pattern: '.+', value: state.paymentDetailsInput };
+                case 'Wallet':
+                    return { label: 'Wallet Phone Number', placeholder: 'Enter 10-digit Phone Number...', type: 'tel', pattern: '[0-9]{10}', value: state.paymentDetailsInput };
+                case 'COD':
+                    return { label: 'Cash Confirmation', placeholder: 'Confirm you have cash ready.', type: 'text', value: 'Cash ready for collection.', disabled: true };
+                default:
+                    return { label: 'Payment Detail', placeholder: 'Enter required detail...', type: 'text', value: state.paymentDetailsInput };
+            }
+        };
+
+        /**
+         * Shows a transient message modal to the user (replaces alert()).
+         * @param {string} message - The message to display.
+         * @param {string} type - 'success', 'error', or 'info'.
+         */
+        const showMessage = (message, type = 'info') => {
+            const container = document.getElementById('message-container');
+            let bgColor = 'bg-blue-500';
+            if (type === 'success') bgColor = 'bg-green-500';
+            if (type === 'error') bgColor = 'bg-red-500';
+
+            container.innerHTML = `
+                <div id="message-modal" class="fixed top-4 right-4 z-50 p-4 rounded-lg shadow-xl text-white ${bgColor} transition-transform transform translate-x-full">
+                    <p class="font-semibold">${message}</p>
+                </div>
+            `;
+            const modal = document.getElementById('message-modal');
+
+            // Show animation
+            setTimeout(() => {
+                modal.classList.remove('translate-x-full');
+                modal.classList.add('translate-x-0');
+            }, 50);
+
+            // Hide animation
+            setTimeout(() => {
+                modal.classList.add('translate-x-full');
+                modal.classList.remove('translate-x-0');
+                // Clean up after transition
+                setTimeout(() => {
+                    container.innerHTML = '';
+                }, 500);
+            }, 3000);
+        };
+
+        /**
+         * Navigates to a new page and triggers a re-render.
+         * @param {string} page - The new page state ('login', 'browse', 'cart', etc.)
+         * @param {Object} [data] - Optional data to pass to the new state.
+         */
+        const navigate = (page, data = {}) => {
+            // Cleanup previous tracking listener if exists (local interval)
+            if (state.orderUnsubscribe && state.currentPage === 'tracking' && page !== 'tracking') {
+                 clearInterval(state.orderUnsubscribe);
+                 state.orderUnsubscribe = null;
+            }
+            
+            state.currentPage = page;
+            if (page === 'tracking' && data.orderId) {
+                state.currentOrderId = data.orderId;
+                startTracking(data.orderId);
+            } else if (page === 'previousOrders') {
+                fetchPreviousOrders();
+            }
+            render();
+        };
+        
+        // --- Auth Input Handlers ---
+        window.updateLoginUserId = (value) => {
+            state.loginUserId = value;
+        };
+
+        window.updateLoginPassword = (value) => {
+            state.loginPassword = value;
+        };
+        
+        window.updateRegisterFullName = (value) => {
+            state.registerFullName = value;
+        };
+
+        window.updateRegisterUserId = (value) => {
+            state.registerUserId = value;
+        };
+
+        window.updateRegisterPassword = (value) => {
+            state.registerPassword = value;
+        };
+
+        window.updateForgotMobileNumber = (value) => {
+            // Keep only digits and slice to 10
+            state.forgotMobileNumber = value.replace(/[^0-9]/g, '').slice(0, 10);
+        };
+
+        window.updateOtpInput = (value) => {
+            // Keep only digits and slice to 6
+            state.otpInput = value.replace(/[^0-9]/g, '').slice(0, 6);
+        };
+        // ---------------------------------
+        
+        /**
+         * Updates the full name state.
+         */
+        window.updateFullName = (value) => {
+            state.fullNameInput = value;
+        };
+
+        /**
+         * Updates the detailed street address state.
+         */
+        window.updateAddress = (value) => {
+            state.addressInput = value;
+        };
+
+        /**
+         * Updates the city state.
+         */
+        window.updateCity = (value) => {
+            state.cityInput = value;
+        };
+
+        /**
+         * Updates the Pincode state, restricting to 6 digits.
+         */
+        window.updatePincode = (value) => {
+            // Restrict input to numbers only and max 6 digits (standard Indian Pincode)
+            state.pincodeInput = value.replace(/[^0-9]/g, '').slice(0, 6);
+        };
+
+        /**
+         * Updates the delivery phone number state, restricting to 10 digits.
+         */
+        window.updateDeliveryPhone = (value) => {
+            // Restrict input to numbers only and max 10 digits
+            state.deliveryPhoneInput = value.replace(/[^0-9]/g, '').slice(0, 10);
+        };
+
+        /**
+         * Updates the selected payment method in the state, and clears/sets the input field.
+         */
+        window.updateSelectedPaymentMethod = (paymentId) => {
+            state.selectedPaymentMethod = paymentId;
+            state.paymentDetailsInput = ''; // Clear input on method change
+            // For COD, pre-fill with a confirmation message
+            if (paymentId === 'COD') {
+                state.paymentDetailsInput = 'Cash ready for collection.';
+            }
+            render();
+        };
+        
+        /**
+         * Updates the payment details input state.
+         */
+        window.updatePaymentDetails = (value) => {
+            state.paymentDetailsInput = value;
+        };
+        
+        /**
+         * Handles the input for the discount code.
+         */
+        window.updateDiscountCode = (value) => {
+            state.discountCode = value.toUpperCase();
+            // Clear discount status if code changes and trigger render for immediate UI update
+            state.discountApplied = false; 
+            state.discountRate = 0;
+            render();
+        };
+        
+        /**
+         * Applies the mock discount code.
+         */
+        window.applyDiscount = () => {
+            if (state.discountCode === 'GEMINI20') {
+                state.discountApplied = true;
+                state.discountRate = 0.20; // 20%
+                showMessage("Discount applied! You saved 20%.", 'success');
+            } else {
+                state.discountApplied = false;
+                state.discountRate = 0;
+                showMessage("Invalid discount code. Try GEMINI20.", 'error');
+            }
+            render();
+        };
+
+
+        /**
+         * Finds item details based on its ID.
+         */
+        const findItemDetails = (itemId) => {
+            for (const key in menuItems) {
+                const item = menuItems[key].find(i => i.id === itemId);
+                if (item) return item;
+            }
+            return null;
+        };
+        
+        /**
+         * Utility to obfuscate sensitive details for display on tracking page.
+         */
+        const obfuscateDetails = (method, details) => {
+            if (!details) return 'N/A';
+            if (method === 'Card' && details.length >= 4) {
+                // Show only last 4 digits for card number
+                return '**** **** **** ' + details.slice(-4);
+            }
+            if (method === 'Wallet' && details.length === 10) {
+                 // Show only first and last 3 digits for phone number
+                return details.slice(0, 3) + '****' + details.slice(-3);
+            }
+            // For UPI, Netbanking, COD show the detail as entered/confirmed
+            return details;
+        };
+
+
+        // --- APPLICATION INITIALIZATION ---
+
+        /**
+         * Sets up local storage and application state.
+         */
+        const initializeLocalApp = () => {
+            // If the user has a stored display name, prefill the delivery name input
+            if (userDisplayName && userDisplayName !== 'Guest') {
+                state.fullNameInput = userDisplayName;
+            }
+
+            state.isAuthReady = true;
+
+            // Determine starting page: if name is not set, go to login
+            if (userDisplayName === 'Guest') {
+                navigate('login');
+            } else {
+                navigate('browse');
+            }
+        };
+
+        // --- Auth Simulation Functions (Local Storage Persistence) ---
+
+        /**
+         * Handles the standard User ID/Password login simulation.
+         */
+        window.handleLogin = () => {
+            if (state.loginUserId.trim().length < 4 || state.loginPassword.trim().length < 6) {
+                showMessage("Please enter a valid User ID (min 4 chars) and Password (min 6 chars).", 'error');
+                return;
+            }
+            
+            // Set the display name upon successful mock login and save locally
+            const loginName = state.loginUserId.trim() || 'Local User';
+            userDisplayName = loginName;
+            localStorage.setItem('localUserDisplayName', userDisplayName);
+            
+            state.loginUserId = ''; state.loginPassword = ''; // Clear inputs
+            state.fullNameInput = loginName; // Prefill delivery name
+            
+            showMessage(`Welcome back, ${userDisplayName}! Logging you in...`, 'success');
+            navigate('browse');
+        };
+        
+        /**
+         * Handles the new User Registration simulation.
+         */
+        window.handleRegister = () => {
+            if (state.registerFullName.trim().length < 2) {
+                showMessage("Please enter your full name.", 'error');
+                return;
+            }
+            if (state.registerUserId.trim().length < 4) {
+                showMessage("Please enter a valid User ID (min 4 chars).", 'error');
+                return;
+            }
+            if (state.registerPassword.trim().length < 6) {
+                showMessage("Please enter a password (min 6 chars).", 'error');
+                return;
+            }
+            
+            // Set the display name and prefill name input, and save locally
+            userDisplayName = state.registerFullName;
+            localStorage.setItem('localUserDisplayName', userDisplayName);
+            state.fullNameInput = state.registerFullName;
+            
+            // Clear inputs
+            state.registerUserId = ''; state.registerPassword = '';
+            
+            showMessage(`Registration successful! Welcome, ${userDisplayName}.`, 'success');
+            navigate('browse');
+        };
+
+        /**
+         * Handles the "Send OTP" button click in the forgot password flow.
+         */
+        window.sendOtp = () => {
+            if (state.forgotMobileNumber.length !== 10) {
+                showMessage("Please enter a valid 10-digit mobile number.", 'error');
+                return;
+            }
+            
+            state.otpSent = true;
+            state.otpInput = ''; // Clear previous input
+            showMessage(`OTP sent to ${state.forgotMobileNumber}. OTP is '123456' for demo.`, 'info');
+            render();
+        };
+
+        /**
+         * Handles the "Verify OTP" button click.
+         */
+        window.verifyOtp = () => {
+            if (state.otpInput.length !== 6) {
+                showMessage("Please enter the 6-digit OTP.", 'error');
+                return;
+            }
+            
+            // Simulate OTP verification
+            if (state.otpInput === '123456') {
+                 showMessage("OTP verified! Redirecting to menu...", 'success');
+                 // Simulate successful password reset/authentication
+                 userDisplayName = `User ${state.forgotMobileNumber}`;
+                 localStorage.setItem('localUserDisplayName', userDisplayName); // Save locally
+                 state.fullNameInput = userDisplayName; // Prefill delivery name
+                 navigate('browse');
+            } else {
+                 showMessage("Invalid OTP. Please try again.", 'error');
+            }
+        };
+
+        // --- END Auth Simulation Functions ---
+
+        /**
+         * Places the order into the local database (localStorage).
+         */
+        window.placeOrder = () => {
+            if (state.cartItems.length === 0) {
+                showMessage("Your cart is empty!", 'error');
+                return;
+            }
+            
+            // Comprehensive Validation for Address and Contact Details
+            if (!state.fullNameInput.trim()) {
+                showMessage("Please enter your full name for delivery.", 'error');
+                return;
+            }
+            if (!state.addressInput.trim()) {
+                showMessage("Please enter the detailed street address.", 'error');
+                return;
+            }
+            if (!state.cityInput.trim()) {
+                showMessage("Please enter the city.", 'error');
+                return;
+            }
+            if (state.pincodeInput.length !== 6 || isNaN(parseInt(state.pincodeInput))) {
+                showMessage("Please enter a valid 6-digit Pincode.", 'error');
+                return;
+            }
+            if (state.deliveryPhoneInput.length !== 10 || isNaN(parseInt(state.deliveryPhoneInput))) {
+                showMessage("Please enter a valid 10-digit phone number.", 'error');
+                return;
+            }
+
+            // Validation for Payment Details (Skip if COD, as details are pre-filled)
+            if (state.selectedPaymentMethod !== 'COD' && !state.paymentDetailsInput.trim()) {
+                showMessage(`Please enter your ${getPaymentInputDetails(state.selectedPaymentMethod).label}.`, 'error');
+                return;
+            }
+            
+            const subtotal = state.cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+            const discountAmount = state.discountApplied ? (subtotal * state.discountRate) : 0;
+            const deliveryFee = 50.00;
+            const total = subtotal - discountAmount + deliveryFee;
+
+            
+            // Combine address components into a single display string
+            const fullAddressDisplay = `${state.addressInput}, ${state.cityInput}, PIN: ${state.pincodeInput}`;
+
+            const orderData = {
+                userId: userId, // Local user ID
+                userDisplayName: userDisplayName,
+                items: state.cartItems.map(item => ({ id: item.id, name: item.name, quantity: item.quantity, price: item.price, category: item.category })),
+                total: parseFloat(total.toFixed(2)),
+                subtotal: parseFloat(subtotal.toFixed(2)),
+                discountApplied: state.discountApplied,
+                discountAmount: parseFloat(discountAmount.toFixed(2)),
+                deliveryFee: deliveryFee,
+                status: 'Placed', // Initial status
+                // Use the restaurant ID of the first item in the cart for tracking reference
+                restaurantId: state.cartItems.length > 0 ? state.cartItems[0].restaurantId : 'r0', 
+                
+                // Comprehensive Address and Contact Details
+                fullAddress: fullAddressDisplay,
+                fullName: state.fullNameInput,
+                address: state.addressInput,
+                city: state.cityInput,
+                pincode: state.pincodeInput,
+                deliveryPhone: state.deliveryPhoneInput, 
+
+                paymentMethod: state.selectedPaymentMethod, 
+                paymentDetails: state.paymentDetailsInput,
+            };
+
+            try {
+                // Save order to local storage, which generates ID and timestamp
+                const newOrderId = saveOrderToLocalDB(orderData); 
+
+                // Reset cart and discount state
+                state.cartItems = [];
+                state.discountApplied = false;
+                state.discountRate = 0;
+                state.discountCode = '';
+                
+                showMessage('Thank you! Your order has been successfully confirmed and is being prepared.', 'success');
+
+                navigate('tracking', { orderId: newOrderId });
+
+                // --- MOCK KITCHEN SIMULATION ---
+                simulateKitchen(newOrderId);
+
+            } catch (e) {
+                console.error("Error placing order:", e);
+                showMessage("Error placing order. Please try again.", 'error');
+            }
+        };
+
+        /**
+         * Starts a simulated tracking mechanism (no Firestore listener, uses local polling).
+         * This polls local storage every 5 seconds to check for kitchen status updates.
+         * @param {string} orderId - The ID of the order to track.
+         */
+        const startTracking = (orderId) => {
+            if (!orderId) return;
+
+            // Cleanup previous listener (local simulation uses interval, so clear that)
+            if (state.orderUnsubscribe) {
+                 clearInterval(state.orderUnsubscribe);
+                 state.orderUnsubscribe = null;
+            }
+
+            const updateTrackingState = () => {
+                const orders = getOrdersFromLocalDB();
+                const order = orders.find(o => o.id === orderId);
+                
+                if (order) {
+                    state.orderStatus = order.status;
+                    state.currentOrderId = order.id;
+                    // Store comprehensive details for tracking display
+                    state.trackingFullAddress = order.fullAddress || 'N/A';
+                    state.trackingFullName = order.fullName || 'N/A';
+                    state.trackingCity = order.city || 'N/A';
+                    state.trackingPincode = order.pincode || 'N/A';
+                    state.trackingDeliveryPhone = order.deliveryPhone || 'N/A';
+                    state.trackingPaymentMethod = order.paymentMethod || 'N/A';
+                    state.trackingPaymentDetails = order.paymentDetails || '';
+                    state.trackingDiscountApplied = order.discountApplied || false;
+                    
+                    // Only re-render if we are on the tracking page
+                    if (state.currentPage === 'tracking') {
+                        render();
+                    }
+                    if (order.status === 'Delivered') {
+                        clearInterval(state.orderUnsubscribe);
+                        state.orderUnsubscribe = null;
+                        // Also show a final confirmation message upon delivery
+                        showMessage(`Order #${order.id.substring(0, 8)} has been delivered! Thank you for your order.`, 'success');
+                    }
+                } else {
+                    console.log(`Order ${orderId} not found or cancelled.`);
+                    clearInterval(state.orderUnsubscribe);
+                    state.orderUnsubscribe = null;
+                    state.orderStatus = 'Cancelled';
+                    if (state.currentPage === 'tracking') render();
+                }
+            };
+            
+            // Initial load
+            updateTrackingState();
+
+            // Start polling simulation (every 5 seconds)
+            state.orderUnsubscribe = setInterval(updateTrackingState, 5000); 
+        };
+        
+        /**
+         * Fetches all previous orders placed by the current user from localStorage.
+         */
+        const fetchPreviousOrders = () => {
+            if (!userId) {
+                showMessage("Cannot fetch orders. User ID not set.", 'error');
+                return;
+            }
+            state.isFetchingOrders = true;
+            state.previousOrders = [];
+
+            try {
+                const allOrders = getOrdersFromLocalDB();
+                
+                // Filter orders specific to this local user ID
+                const orders = allOrders
+                    .filter(order => order.userId === userId)
+                    .map(order => ({ 
+                        ...order,
+                        // Convert ISO string back to Date object for display/sorting
+                        timestamp: new Date(order.timestamp), 
+                    }));
+                
+                // Sort by most recent first (client-side sort)
+                state.previousOrders = orders.sort((a, b) => b.timestamp - a.timestamp);
+
+            } catch (e) {
+                console.error("Error fetching previous orders:", e);
+                showMessage("Error fetching previous orders.", 'error');
+            } finally {
+                state.isFetchingOrders = false;
+                render();
+            }
+        };
+
+
+        /**
+         * Mocks the kitchen/delivery status updates for demonstration using localStorage.
+         */
+        const simulateKitchen = (orderId) => {
+            const statuses = ['Preparing', 'Ready for Pickup', 'Out for Delivery', 'Delivered'];
+            let currentStatusIndex = 0;
+            
+            const updateInterval = setInterval(() => {
+                currentStatusIndex++;
+                if (currentStatusIndex < statuses.length) {
+                    const newStatus = statuses[currentStatusIndex];
+                    try {
+                        // Update the order status in local storage
+                        saveOrderToLocalDB({ status: newStatus }, orderId);
+                    } catch (e) {
+                        console.error("Mock kitchen failed to update status:", e);
+                        clearInterval(updateInterval);
+                    }
+                } else {
+                    clearInterval(updateInterval);
+                }
+            }, 12000); // Update every 12 seconds
+        };
+
+        // --- CART LOGIC ---
+
+        /**
+         * Adds an item to the cart or increments quantity.
+         * @param {string} itemId - ID of the item.
+         * @param {string} restaurantId - ID of the restaurant.
+         */
+        window.addToCart = (itemId, restaurantId) => {
+            const itemDetails = findItemDetails(itemId);
+            if (!itemDetails) return;
+
+            const existingItem = state.cartItems.find(item => item.id === itemId);
+
+            if (existingItem) {
+                existingItem.quantity += 1;
+                showMessage(`${itemDetails.name} quantity increased!`, 'info');
+            } else {
+                state.cartItems.push({
+                    ...itemDetails,
+                    quantity: 1,
+                    restaurantId: restaurantId
+                });
+                showMessage(`${itemDetails.name} added to cart!`, 'success');
+            }
+            render();
+        };
+
+        /**
+         * Adjusts the quantity of an item in the cart.
+         * @param {string} itemId - ID of the item.
+         * @param {number} delta - +1 or -1.
+         */
+        window.updateCartQuantity = (itemId, delta) => {
+            const itemIndex = state.cartItems.findIndex(item => item.id === itemId);
+            if (itemIndex === -1) return;
+
+            const item = state.cartItems[itemIndex];
+            item.quantity += delta;
+
+            if (item.quantity <= 0) {
+                state.cartItems.splice(itemIndex, 1);
+                showMessage(`${item.name} removed from cart.`, 'error');
+            } else {
+                showMessage(`${item.name} quantity updated.`, 'info');
+            }
+            // Reset discount status if cart items change
+            state.discountApplied = false;
+            state.discountRate = 0;
+            render();
+        };
+
+        // --- UI RENDERING FUNCTIONS ---
+        
+        const renderNav = () => {
+             // Only show the full nav if the user is in an authenticated state 
+            if (state.currentPage === 'login' || state.currentPage === 'register' || state.currentPage === 'forgotPassword') {
+                return `
+                    <nav class="bg-white shadow-md p-4 sticky top-0 z-10">
+                        <div class="flex items-center justify-center max-w-6xl mx-auto">
+                            <h1 class="text-2xl font-bold text-orange-600">Gourmet Go 🛵</h1>
+                        </div>
+                    </nav>
+                `;
+            }
+
+            return `
+                <nav class="bg-white shadow-md p-4 sticky top-0 z-10">
+                    <div class="flex items-center justify-between max-w-6xl mx-auto">
+                        <h1 class="text-2xl font-bold text-orange-600 cursor-pointer" onclick="navigate('browse')">
+                            Gourmet Go 🛵
+                        </h1>
+                        <div class="flex items-center space-x-4">
+                            <span class="text-xs sm:text-sm text-gray-600 font-medium truncate hidden md:block">
+                                User: ${userDisplayName}
+                                <span class="text-gray-400 text-xs ml-1">(${userId?.substring(0, 8)}...)</span>
+                            </span>
+                            <button onclick="navigate('browse')" title="Browse Restaurants" class="text-gray-600 hover:text-orange-600 transition duration-150">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+                                </svg>
+                            </button>
+                            
+                            <!-- Previous Orders Button -->
+                            <button onclick="navigate('previousOrders')" title="Previous Orders" class="text-gray-600 hover:text-orange-600 transition duration-150">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M10 16h.01" />
+                                </svg>
+                            </button>
+                            
+                            <button onclick="navigate('cart')" title="Shopping Cart" class="text-gray-600 hover:text-orange-600 transition duration-150 relative">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+                                </svg>
+                                ${state.cartItems.length > 0 ? `<span class="absolute -top-1 -right-1 bg-red-500 text-white text-xs font-bold w-5 h-5 flex items-center justify-center rounded-full">${state.cartItems.length}</span>` : ''}
+                            </button>
+                            ${state.currentOrderId ? `
+                                <button onclick="navigate('tracking', { orderId: '${state.currentOrderId}' })" title="Track Order" class="text-gray-600 hover:text-orange-600 transition duration-150">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                                    </svg>
+                                </button>
+                            ` : ''}
+                        </div>
+                    </div>
+                </nav>
+            `;
+        };
+
+        /**
+         * Renders the main login screen (User ID/Password).
+         */
+        const renderLogin = () => {
+            return `
+                <div class="flex flex-col items-center justify-center h-full min-h-[70vh] p-6">
+                    <div class="bg-white p-8 sm:p-12 rounded-xl shadow-2xl w-full max-w-sm">
+                        <h2 class="text-3xl font-extrabold text-gray-800 mb-6 text-center">Log In to Order</h2>
+                        
+                        <div class="space-y-4">
+                            <div>
+                                <label for="user-id-input" class="block text-sm font-medium text-gray-700">User ID (Email/Username)</label>
+                                <input type="text" id="user-id-input" 
+                                       class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-3 focus:ring-orange-500 focus:border-orange-500 transition"
+                                       placeholder="Enter your User ID or Email"
+                                       value="${state.loginUserId}"
+                                       oninput="updateLoginUserId(this.value)">
+                            </div>
+                            
+                            <div>
+                                <label for="password-input" class="block text-sm font-medium text-gray-700">Password</label>
+                                <input type="password" id="password-input" 
+                                       class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-3 focus:ring-orange-500 focus:border-orange-500 transition"
+                                       placeholder="••••••••"
+                                       value="${state.loginPassword}"
+                                       oninput="updateLoginPassword(this.value)">
+                            </div>
+                        </div>
+
+                        <button onclick="handleLogin()" 
+                            class="w-full mt-6 bg-orange-600 hover:bg-orange-700 text-white font-semibold py-3 px-4 rounded-lg transition duration-300 shadow-lg">
+                            LOGIN
+                        </button>
+                        
+                        <div class="mt-4 text-center space-y-2">
+                            <a href="#" onclick="navigate('register')" class="text-sm font-medium text-green-600 hover:text-green-700 transition block">
+                                New User? Register Here
+                            </a>
+                            <a href="#" onclick="navigate('forgotPassword')" class="text-sm font-medium text-gray-500 hover:text-orange-700 transition block">
+                                Forgot Password?
+                            </a>
+                        </div>
+                        <p class="text-center text-xs text-gray-400 mt-6">Use any text for demo login/password.</p>
+                    </div>
+                </div>
+            `;
+        };
+        
+        /**
+         * Renders the new user registration screen.
+         */
+        const renderRegister = () => {
+            return `
+                <div class="flex flex-col items-center justify-center h-full min-h-[70vh] p-6">
+                    <div class="bg-white p-8 sm:p-12 rounded-xl shadow-2xl w-full max-w-sm">
+                        <h2 class="text-3xl font-extrabold text-gray-800 mb-6 text-center">Create Account</h2>
+                        
+                        <div class="space-y-4">
+                            <div>
+                                <label for="register-full-name-input" class="block text-sm font-medium text-gray-700">Full Name</label>
+                                <input type="text" id="register-full-name-input" 
+                                       class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-3 focus:ring-green-500 focus:border-green-500 transition"
+                                       placeholder="e.g., Jane Doe"
+                                       value="${state.registerFullName}"
+                                       oninput="updateRegisterFullName(this.value)">
+                            </div>
+                            <div>
+                                <label for="register-user-id-input" class="block text-sm font-medium text-gray-700">User ID (Email/Username)</label>
+                                <input type="text" id="register-user-id-input" 
+                                       class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-3 focus:ring-green-500 focus:border-green-500 transition"
+                                       placeholder="Choose a username or email"
+                                       value="${state.registerUserId}"
+                                       oninput="updateRegisterUserId(this.value)">
+                            </div>
+                            
+                            <div>
+                                <label for="register-password-input" class="block text-sm font-medium text-gray-700">Password (Min 6 chars)</label>
+                                <input type="password" id="register-password-input" 
+                                       class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-3 focus:ring-green-500 focus:border-green-500 transition"
+                                       placeholder="••••••••"
+                                       value="${state.registerPassword}"
+                                       oninput="updateRegisterPassword(this.value)">
+                            </div>
+                        </div>
+
+                        <button onclick="handleRegister()" 
+                            class="w-full mt-6 bg-green-600 hover:bg-green-700 text-white font-semibold py-3 px-4 rounded-lg transition duration-300 shadow-lg">
+                            REGISTER
+                        </button>
+                        
+                        <div class="mt-4 text-center">
+                            <a href="#" onclick="navigate('login')" class="text-sm font-medium text-orange-600 hover:text-orange-700 transition">
+                                &larr; Back to Login
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            `;
+        };
+        
+        /**
+         * Renders the Forgot Password / OTP verification flow.
+         */
+        const renderForgotPassword = () => {
+            const isMobileValid = state.forgotMobileNumber.length === 10;
+            const isOtpValid = state.otpInput.length === 6;
+            
+            // Determine button state and text
+            let buttonText;
+            let buttonAction;
+            let buttonDisabled = false;
+            
+            if (!state.otpSent) {
+                buttonText = 'SEND OTP';
+                buttonAction = 'sendOtp()';
+                buttonDisabled = !isMobileValid;
+            } else {
+                buttonText = 'VERIFY OTP & RESET';
+                buttonAction = 'verifyOtp()';
+                buttonDisabled = !isOtpValid;
+            }
+
+
+            return `
+                <div class="flex flex-col items-center justify-center h-full min-h-[70vh] p-6">
+                    <div class="bg-white p-8 sm:p-12 rounded-xl shadow-2xl w-full max-w-sm">
+                        <h2 class="text-3xl font-extrabold text-gray-800 mb-2 text-center">Password Recovery</h2>
+                        <p class="text-gray-500 mb-6 text-center text-sm">${state.otpSent ? 'Enter the 6-digit OTP sent to your mobile.' : 'Enter your mobile number to receive a verification OTP.'}</p>
+
+                        <div class="space-y-4">
+                            <!-- Mobile Number Input -->
+                            <div>
+                                <label for="mobile-number-input" class="block text-sm font-medium text-gray-700">Mobile Number</label>
+                                <input type="tel" id="mobile-number-input" 
+                                       class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-3 focus:ring-orange-500 focus:border-orange-500 transition disabled:bg-gray-100"
+                                       placeholder="e.g., 9876543210"
+                                       value="${state.forgotMobileNumber}"
+                                       oninput="updateForgotMobileNumber(this.value)"
+                                       maxlength="10"
+                                       inputmode="numeric"
+                                       ${state.otpSent ? 'disabled' : ''}>
+                                <p class="text-xs text-gray-400 mt-1">${state.otpSent ? 'Number is locked. Press Back to change.' : '10-digit Indian mobile number required.'}</p>
+                            </div>
+                            
+                            <!-- OTP Input (Conditional) -->
+                            ${state.otpSent ? `
+                                <div>
+                                    <label for="otp-input" class="block text-sm font-medium text-gray-700">Enter OTP (6 Digits)</label>
+                                    <input type="tel" id="otp-input" 
+                                        class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-3 font-mono text-center text-xl tracking-widest focus:ring-green-500 focus:border-green-500 transition"
+                                        placeholder="••••••"
+                                        value="${state.otpInput}"
+                                        oninput="updateOtpInput(this.value)"
+                                        maxlength="6"
+                                        inputmode="numeric">
+                                </div>
+                            ` : ''}
+                        </div>
+
+                        <button onclick="${buttonAction}" 
+                            class="w-full mt-6 ${state.otpSent ? 'bg-green-600 hover:bg-green-700' : 'bg-orange-600 hover:bg-orange-700'} text-white font-semibold py-3 px-4 rounded-lg transition duration-300 shadow-lg disabled:opacity-50"
+                            ${buttonDisabled ? 'disabled' : ''}>
+                            ${buttonText}
+                        </button>
+                        
+                        <div class="mt-4 text-center space-y-2">
+                            ${state.otpSent ? `<a href="#" onclick="sendOtp()" class="text-sm font-medium text-orange-600 hover:text-orange-700 transition block">Resend OTP</a>` : ''}
+                            <a href="#" onclick="navigate('login')" class="text-sm font-medium text-gray-500 hover:text-gray-700 transition block">
+                                &larr; Back to Login
+                            </a>
+                        </div>
+                        <p class="text-center text-xs text-gray-400 mt-6">Use '123456' as the OTP for this demo.</p>
+
+                    </div>
+                </div>
+            `;
+        };
+
+        const renderBrowse = () => {
+            const filterButtons = [
+                { label: 'All', filter: 'All', color: 'bg-gray-200', activeColor: 'bg-gray-800' },
+                { label: 'Veg', filter: 'Veg', color: 'bg-green-200', activeColor: 'bg-green-600' },
+                { label: 'Non-Veg', filter: 'Non-Veg', color: 'bg-red-200', activeColor: 'bg-red-600' },
+                { label: 'Vegan', filter: 'Vegan', color: 'bg-teal-200', activeColor: 'bg-teal-600' },
+            ].map(btn => {
+                const isActive = state.currentFilter === btn.filter;
+                return `
+                    <button onclick="setFilter('${btn.filter}')"
+                            class="px-4 py-2 text-sm font-semibold rounded-full transition duration-150 shadow-md ${isActive ? `${btn.activeColor} text-white` : `${btn.color} text-gray-800 hover:${btn.activeColor.replace('bg-', 'bg-')} hover:text-white`}">
+                        ${btn.label}
+                    </button>
+                `;
+            }).join('');
+
+            const restaurantCards = restaurants.map(r => {
+                const filteredItems = menuItems[r.id].filter(item => 
+                    state.currentFilter === 'All' || item.category === state.currentFilter
+                );
+
+                if (filteredItems.length === 0) {
+                    return `
+                        <div class="bg-white p-6 rounded-xl shadow-lg border-2 border-dashed border-gray-300 text-center">
+                            <h3 class="text-2xl font-bold text-gray-800 mb-2">${r.name}</h3>
+                            <p class="text-gray-500 mt-4">No ${state.currentFilter} items available from this restaurant right now.</p>
+                        </div>
+                    `;
+                }
+
+                return `
+                    <div class="bg-white p-6 rounded-xl shadow-lg hover:shadow-xl transition duration-300 transform hover:-translate-y-1">
+                        <h3 class="text-2xl font-bold text-gray-800 mb-2">${r.name}</h3>
+                        <div class="flex items-center text-sm text-gray-500 mb-4 border-b pb-2">
+                            <span class="bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-semibold mr-2">${r.rating} ⭐</span>
+                            <span class="text-orange-600 font-medium">${r.type}</span>
+                            <span class="ml-auto text-gray-700 font-semibold text-xs">🕒 ${r.openTime} - ${r.closeTime}</span>
+                            <span class="ml-4">${r.deliveryTime} min ⏱️</span>
+                        </div>
+                        <div class="space-y-3 max-h-96 overflow-y-auto pr-2"> <!-- Added scroll for many items -->
+                            ${filteredItems.map(item => {
+                                const colors = getCategoryColors(item.category);
+                                const quantity = getCartQuantity(item.id);
+
+                                const actionButtonHtml = quantity > 0 ?
+                                    // Quantity Control
+                                    `
+                                        <div class="flex items-center space-x-1 flex-shrink-0 ml-2">
+                                            <button onclick="updateCartQuantity('${item.id}', -1)" class="w-7 h-7 flex items-center justify-center bg-orange-500 text-white rounded-l-md hover:bg-orange-600 transition duration-150 shadow-md disabled:opacity-50" ${quantity === 1 ? '' : ''}>-</button>
+                                            <span class="font-bold text-gray-800 w-6 text-center text-sm border-y border-gray-300 py-1">${quantity}</span>
+                                            <button onclick="updateCartQuantity('${item.id}', 1)" class="w-7 h-7 flex items-center justify-center bg-orange-500 text-white rounded-r-md hover:bg-orange-600 transition duration-150 shadow-md">+</button>
+                                        </div>
+                                    `
+                                    :
+                                    // Add Button
+                                    `
+                                        <button onclick="addToCart('${item.id}', '${r.id}')"
+                                            class="bg-orange-500 hover:bg-orange-600 text-white font-bold py-1 px-3 rounded-full text-sm transition duration-150 shadow-md flex-shrink-0 ml-2">
+                                            + Add
+                                        </button>
+                                    `;
+
+                                return `
+                                    <div class="flex justify-between items-center border-t pt-3">
+                                        <!-- Image Placeholder/Preview -->
+                                        <div class="flex items-center space-x-3">
+                                            <div class="w-10 h-10 rounded-lg ${colors.bg} border-2 ${colors.border} flex items-center justify-center text-xl font-bold flex-shrink-0">
+                                                <span class="${colors.text} text-xs">${item.category.substring(0, 3)}</span>
+                                            </div>
+                                            <div>
+                                                <p class="font-semibold text-gray-700">${item.name}</p>
+                                                <p class="text-xs text-gray-400 max-w-[200px]">${item.description}</p>
+                                                <p class="text-lg font-bold text-green-600 mt-1">₹${item.price.toFixed(2)}</p>
+                                            </div>
+                                        </div>
+                                        ${actionButtonHtml}
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            return `
+                <div class="p-4 sm:p-8 max-w-6xl mx-auto">
+                    <h2 class="text-3xl font-extrabold text-gray-800 mb-6">Explore the Flavors of India (100+ Items!)</h2>
+
+                    <!-- Filter Bar -->
+                    <div class="flex flex-wrap gap-3 p-4 mb-6 bg-white rounded-xl shadow-lg justify-end items-center">
+                        <span class="font-bold text-gray-800 mr-2">Filter By:</span>
+                        ${filterButtons}
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        ${restaurantCards}
+                    </div>
+                </div>
+            `;
+        };
+
+        const renderCart = () => {
+            if (state.cartItems.length === 0) {
+                return `
+                    <div class="p-8 max-w-xl mx-auto text-center min-h-[50vh] flex flex-col justify-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mx-auto text-gray-300 mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+                        </svg>
+                        <h2 class="text-3xl font-bold text-gray-800 mb-2">Your Cart is Empty</h2>
+                        <p class="text-gray-500 mb-6">Time to find some delicious food!</p>
+                        <button onclick="navigate('browse')" class="bg-orange-600 hover:bg-orange-700 text-white font-semibold py-3 px-6 rounded-lg transition duration-300 shadow-lg max-w-xs mx-auto">
+                            Browse Restaurants
+                        </button>
+                    </div>
+                `;
+            }
+
+            const subtotal = state.cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+            const deliveryFee = 50.00; 
+            
+            const discountAmount = state.discountApplied ? (subtotal * state.discountRate) : 0;
+            const total = subtotal - discountAmount + deliveryFee;
+
+            const cartList = state.cartItems.map(item => `
+                <div class="flex items-center justify-between py-4 border-b">
+                    <div class="flex-1 min-w-0">
+                        <p class="font-semibold text-gray-800 truncate">${item.name}</p>
+                        <p class="text-sm text-gray-500">₹${item.price.toFixed(2)}</p>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <button onclick="updateCartQuantity('${item.id}', -1)" class="w-8 h-8 flex items-center justify-center bg-gray-200 text-gray-800 rounded-full hover:bg-red-200 transition">-</button>
+                        <span class="font-bold text-gray-700 w-6 text-center">${item.quantity}</span>
+                        <button onclick="updateCartQuantity('${item.id}', 1)" class="w-8 h-8 flex items-center justify-center bg-gray-200 text-gray-800 rounded-full hover:bg-green-200 transition">+</button>
+                    </div>
+                    <p class="font-bold text-lg w-20 text-right">₹${(item.price * item.quantity).toFixed(2)}</p>
+                </div>
+            `).join('');
+
+            return `
+                <div class="p-4 sm:p-8 max-w-xl mx-auto">
+                    <h2 class="text-3xl font-extrabold text-gray-800 mb-6 border-b pb-4">Your Basket</h2>
+                    <div class="bg-white p-6 rounded-xl shadow-xl">
+                        ${cartList}
+                        
+                        <!-- Discount Section -->
+                        <div class="mt-6 p-4 bg-yellow-50 rounded-lg border border-yellow-200">
+                            <h3 class="font-bold text-gray-800 mb-2">Have a Discount Code?</h3>
+                            <div class="flex space-x-2">
+                                <input type="text" id="discount-code-input"
+                                    class="flex-1 rounded-md border-gray-300 shadow-sm p-3 font-mono focus:ring-orange-500 focus:border-orange-500 transition disabled:bg-gray-200 uppercase"
+                                    placeholder="Enter Code (e.g., GEMINI20)"
+                                    value="${state.discountCode}"
+                                    oninput="updateDiscountCode(this.value)"
+                                    ${state.discountApplied ? 'disabled' : ''}>
+                                <button onclick="applyDiscount()"
+                                    class="bg-orange-500 hover:bg-orange-600 text-white font-semibold py-3 px-4 rounded-lg transition duration-300 shadow-md flex-shrink-0 disabled:opacity-50"
+                                    ${state.discountApplied ? 'disabled' : ''}>
+                                    ${state.discountApplied ? 'APPLIED' : 'APPLY'}
+                                </button>
+                            </div>
+                            ${state.discountApplied ? `<p class="text-sm text-green-700 mt-2 font-semibold">✅ 20% Discount Applied!</p>` : `<p class="text-xs text-gray-500 mt-2">Use **GEMINI20** for 20% off!</p>`}
+                        </div>
+
+                        <div class="space-y-2 pt-6 border-t mt-6">
+                            <div class="flex justify-between text-gray-600">
+                                <span>Subtotal:</span>
+                                <span>₹${subtotal.toFixed(2)}</span>
+                            </div>
+                            <div class="flex justify-between text-red-600 font-semibold ${discountAmount === 0 ? 'hidden' : ''}">
+                                <span>Discount (${(state.discountRate * 100).toFixed(0)}%):</span>
+                                <span>- ₹${discountAmount.toFixed(2)}</span>
+                            </div>
+                            <div class="flex justify-between text-gray-600">
+                                <span>Delivery Fee:</span>
+                                <span>+ ₹${deliveryFee.toFixed(2)}</span>
+                            </div>
+                            <div class="flex justify-between text-xl font-bold text-gray-900 border-t pt-4">
+                                <span>Total:</span>
+                                <span>₹${total.toFixed(2)}</span>
+                            </div>
+                        </div>
+
+                        <button onclick="navigate('checkout')"
+                            class="w-full mt-6 bg-green-600 hover:bg-green-700 text-white font-semibold py-3 rounded-lg transition duration-300 shadow-lg disabled:opacity-50">
+                            Proceed to Checkout (₹${total.toFixed(2)})
+                        </button>
+                    </div>
+                </div>
+            `;
+        };
+
+        const renderCheckout = () => {
+             const subtotal = state.cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+            const deliveryFee = 50.00;
+            
+            const discountAmount = state.discountApplied ? (subtotal * state.discountRate) : 0;
+            const total = subtotal - discountAmount + deliveryFee;
+            
+            // Get details for the specific payment input field based on selection
+            const paymentInputDetails = getPaymentInputDetails(state.selectedPaymentMethod);
+
+            // HTML for Delivery Address and Contact Details (REFACTORED SECTION)
+            const addressFormHtml = `
+                <div class="p-4 bg-blue-50 rounded-lg border border-blue-200">
+                    <h3 class="text-xl font-bold text-gray-800 mb-3 flex items-center">
+                        <span class="bg-orange-100 p-2 rounded-full mr-2">📍</span>
+                        1. Delivery Address & Contact Details
+                    </h3>
+                    <div class="space-y-3">
+                        <!-- Full Name -->
+                        <div>
+                            <label for="full-name-input" class="block text-sm font-semibold text-gray-700 mb-1">Full Name:</label>
+                            <input type="text" id="full-name-input"
+                                   class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-3 focus:ring-orange-500 focus:border-orange-500 transition"
+                                   placeholder="e.g., Jane Doe"
+                                   value="${state.fullNameInput}"
+                                   oninput="updateFullName(this.value)"
+                                   required>
+                        </div>
+                        
+                        <!-- Full Address (Street/Area) -->
+                        <div>
+                            <label for="address-input" class="block text-sm font-semibold text-gray-700 mb-1">Detailed Address (House No, Street, Area):</label>
+                            <textarea id="address-input"
+                                   class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-3 focus:ring-orange-500 focus:border-orange-500 transition"
+                                   placeholder="Flat/House No, Building/Street Name, Locality"
+                                   oninput="updateAddress(this.value)"
+                                   rows="3"
+                                   required>${state.addressInput}</textarea>
+                        </div>
+                        
+                        <!-- City and Pincode -->
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label for="city-input" class="block text-sm font-semibold text-gray-700 mb-1">City:</label>
+                                <input type="text" id="city-input"
+                                       class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-3 focus:ring-orange-500 focus:border-orange-500 transition"
+                                       placeholder="e.g., Hyderabad"
+                                       value="${state.cityInput}"
+                                       oninput="updateCity(this.value)"
+                                       required>
+                            </div>
+                            <div>
+                                <label for="pincode-input" class="block text-sm font-semibold text-gray-700 mb-1">Pincode (6 Digits):</label>
+                                <input type="tel" id="pincode-input"
+                                       class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-3 font-mono focus:ring-orange-500 focus:border-orange-500 transition"
+                                       placeholder="e.g., 500033"
+                                       value="${state.pincodeInput}"
+                                       oninput="updatePincode(this.value)"
+                                       maxlength="6"
+                                       inputmode="numeric"
+                                       required>
+                            </div>
+                        </div>
+
+                        <!-- Phone Number -->
+                        <div>
+                            <label for="delivery-phone-input" class="block text-sm font-semibold text-gray-700 mb-1">Phone Number (10 Digits):</label>
+                            <input type="tel" id="delivery-phone-input"
+                                   class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-3 focus:ring-orange-500 focus:border-orange-500 transition"
+                                   placeholder="e.g., 9876543210"
+                                   value="${state.deliveryPhoneInput}"
+                                   oninput="updateDeliveryPhone(this.value)"
+                                   maxlength="10"
+                                   inputmode="numeric"
+                                   required>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            // HTML for Payment Method Selection
+            const paymentSelection = mockPaymentMethods.map(method => `
+                <label for="pay-${method.id}" class="flex items-center p-3 rounded-lg cursor-pointer transition duration-150 ${state.selectedPaymentMethod === method.id ? 'bg-green-50 border-green-400 border-2 shadow-inner' : 'bg-gray-50 border border-gray-200 hover:bg-gray-100'}">
+                    <input type="radio" id="pay-${method.id}" name="payment-method" value="${method.id}" 
+                           ${state.selectedPaymentMethod === method.id ? 'checked' : ''} 
+                           onclick="updateSelectedPaymentMethod('${method.id}')" class="form-radio text-green-600 h-5 w-5">
+                    <div class="ml-3 flex items-center">
+                        <span class="text-xl mr-2">${method.icon}</span>
+                        <p class="font-semibold text-gray-800">${method.name}</p>
+                    </div>
+                </label>
+            `).join('');
+            
+            // HTML for Payment Details Input
+            const paymentInputHtml = `
+                <!-- Payment Details Input -->
+                <div class="mt-4 p-4 bg-yellow-50 rounded-lg border border-yellow-200">
+                    <h4 class="text-sm font-bold text-gray-800 mb-2">3. Enter Transaction Details</h4>
+                    <label for="payment-input" class="block text-sm font-semibold text-gray-700 mb-2">${paymentInputDetails.label}:</label>
+                    <input type="${paymentInputDetails.type}" id="payment-input"
+                           class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-3 font-mono focus:ring-orange-500 focus:border-orange-500 transition disabled:bg-gray-200"
+                           placeholder="${paymentInputDetails.placeholder}"
+                           value="${state.paymentDetailsInput}"
+                           oninput="updatePaymentDetails(this.value)"
+                           ${paymentInputDetails.disabled ? 'disabled' : ''}
+                           ${paymentInputDetails.pattern ? `pattern="${paymentInputDetails.pattern}"` : ''}
+                           required>
+                    <p class="text-xs text-gray-400 mt-1">This detail is required to simulate a successful transaction for ${state.selectedPaymentMethod}.</p>
+                </div>
+            `;
+            
+            const currentFullAddress = `${state.addressInput}, ${state.cityInput}, PIN: ${state.pincodeInput}`;
+
+            return `
+                <div class="p-4 sm:p-8 max-w-xl mx-auto">
+                    <h2 class="text-3xl font-extrabold text-gray-800 mb-6 border-b pb-4">Final Checkout</h2>
+                    <div class="bg-white p-6 rounded-xl shadow-xl space-y-8">
+
+                        <!-- 1. Delivery Address & Contact Details -->
+                        ${addressFormHtml}
+                        
+                        <!-- 2. Payment Method Selection -->
+                        <div>
+                            <h3 class="text-xl font-bold text-gray-800 mb-3 flex items-center">
+                                <span class="bg-orange-100 p-2 rounded-full mr-2">💳</span>
+                                2. Select Payment Method (5 Options)
+                            </h3>
+                            <div class="space-y-3">
+                                ${paymentSelection}
+                            </div>
+                            ${paymentInputHtml}
+                        </div>
+                        
+                        <!-- Selected Details Summary -->
+                        <div class="space-y-2 p-4 bg-gray-50 rounded-lg border border-gray-200">
+                            <h4 class="font-bold text-gray-800">Review Details:</h4>
+                            <p class="text-sm text-gray-600">👤 Recipient: <span class="font-semibold text-gray-700">${state.fullNameInput || 'N/A'}</span></p>
+                            <p class="text-sm text-gray-600">📍 Delivering to: <span class="font-semibold text-orange-600">${state.addressInput ? currentFullAddress : 'Please fill address details'}</span></p>
+                            <p class="text-sm text-gray-600">📞 Phone: <span class="font-semibold text-gray-700">${state.deliveryPhoneInput || 'N/A'}</span></p>
+                            <p class="text-sm text-gray-600">💳 Paying via: <span class="font-semibold text-green-600">${state.selectedPaymentMethod}</span></p>
+                            ${state.paymentDetailsInput ? `<p class="text-sm text-gray-600">📝 Detail: <span class="font-mono text-gray-700">${obfuscateDetails(state.selectedPaymentMethod, state.paymentDetailsInput)}</span></p>` : ''}
+                        </div>
+
+                        <!-- Summary (Totals) -->
+                        <div class="space-y-2 pt-4 border-t">
+                            <h3 class="text-xl font-bold text-gray-800 mb-2">Order Totals</h3>
+                            <div class="flex justify-between text-gray-600">
+                                <span>Subtotal:</span>
+                                <span>₹${subtotal.toFixed(2)}</span>
+                            </div>
+                            <div class="flex justify-between text-red-600 font-semibold ${discountAmount === 0 ? 'hidden' : ''}">
+                                <span>Discount (${(state.discountRate * 100).toFixed(0)}% Applied):</span>
+                                <span>- ₹${discountAmount.toFixed(2)}</span>
+                            </div>
+                            <div class="flex justify-between text-gray-600">
+                                <span>Delivery Fee:</span>
+                                <span>+ ₹${deliveryFee.toFixed(2)}</span>
+                            </div>
+                            <div class="flex justify-between text-lg font-medium text-gray-900 border-t pt-4">
+                                <span>FINAL TOTAL:</span>
+                                <span class="text-2xl text-orange-600">₹${total.toFixed(2)}</span>
+                            </div>
+                        </div>
+
+                        <button onclick="placeOrder()"
+                            class="w-full mt-6 bg-green-600 hover:bg-green-700 text-white font-extrabold py-4 rounded-lg transition duration-300 shadow-xl disabled:opacity-50">
+                            PAY ₹${total.toFixed(2)} & PLACE ORDER
+                        </button>
+                    </div>
+                </div>
+            `;
+        };
+
+        const renderTracking = () => {
+            if (!state.currentOrderId) {
+                return `
+                    <div class="p-8 max-w-xl mx-auto text-center min-h-[50vh] flex flex-col justify-center">
+                        <h2 class="text-3xl font-bold text-gray-800 mb-4">No Active Order</h2>
+                        <p class="text-gray-500 mb-6">You don't have an order currently being tracked.</p>
+                        <button onclick="navigate('browse')" class="bg-orange-600 hover:bg-orange-700 text-white font-semibold py-3 px-6 rounded-lg transition duration-300 shadow-lg max-w-xs mx-auto">
+                            Start a New Order
+                        </button>
+                    </div>
+                `;
+            }
+
+            const statusSteps = [
+                { status: 'Placed', text: 'Order Placed', icon: '📝' },
+                { status: 'Preparing', text: 'Preparing Food', icon: '🧑‍🍳' },
+                { status: 'Ready for Pickup', text: 'Ready for Pickup', icon: '📦' },
+                { status: 'Out for Delivery', text: 'Out for Delivery', icon: '🛵' },
+                { status: 'Delivered', text: 'Delivered', icon: '✅' },
+            ];
+
+            const currentStatusIndex = statusSteps.findIndex(s => s.status === state.orderStatus);
+
+            const statusTimeline = statusSteps.map((step, index) => {
+                const isActive = index <= currentStatusIndex;
+                const isComplete = index < currentStatusIndex;
+                const colorClass = isActive ? (isComplete ? 'bg-green-500' : 'bg-orange-500') : 'bg-gray-300';
+                const textColor = isActive ? 'text-gray-800 font-semibold' : 'text-gray-500';
+
+                return `
+                    <div class="flex items-start">
+                        <!-- Line/Dot -->
+                        <div class="flex flex-col items-center mr-4">
+                            <div class="w-10 h-10 ${colorClass} rounded-full flex items-center justify-center text-white text-xl shadow-md z-10">
+                                ${step.icon}
+                            </div>
+                            <!-- Line -->
+                            ${index < statusSteps.length - 1 ? `<div class="w-1 h-16 ${isComplete ? 'bg-green-500' : 'bg-gray-300'}"></div>` : ''}
+                        </div>
+
+                        <!-- Text -->
+                        <div class="pt-2 pb-8 flex-1">
+                            <p class="text-lg ${textColor}">${step.text}</p>
+                            <p class="text-sm text-gray-400">${isActive ? (step.status === state.orderStatus ? 'Current Status' : 'Completed') : 'Awaiting'}</p>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            return `
+                <div class="p-4 sm:p-8 max-w-xl mx-auto">
+                    <h2 class="text-3xl font-extrabold text-gray-800 mb-6 border-b pb-4">Order Tracking</h2>
+                    <div class="bg-white p-6 rounded-xl shadow-xl">
+                        <p class="text-xl font-bold text-orange-600 mb-2">Order ID: ${state.currentOrderId.substring(0, 10)}...</p>
+                        
+                        <!-- Order Details -->
+                        <div class="mb-6 space-y-2 p-3 border-b pb-4">
+                            <p class="text-gray-600"><span class="font-semibold">Recipient:</span> <span class="text-gray-800">${state.trackingFullName || 'Loading...'}</span> (Ph: ${state.trackingDeliveryPhone || 'Loading...'})</p>
+                            <p class="text-gray-600"><span class="font-semibold">Delivery To:</span> <span class="text-gray-800">${state.trackingFullAddress || 'Loading...'}</span></p>
+                            <p class="text-gray-600"><span class="font-semibold">City & Pin:</span> <span class="text-gray-800">${state.trackingCity || 'Loading...'}, PIN: ${state.trackingPincode || 'Loading...'}</span></p>
+                            <p class="text-gray-600"><span class="font-semibold">Payment Via:</span> <span class="text-gray-800">${state.trackingPaymentMethod || 'Loading...'}</span></p>
+                            <p class="text-gray-600"><span class="font-semibold">Transaction Detail:</span> <span class="text-gray-800 font-mono">${obfuscateDetails(state.trackingPaymentMethod, state.trackingPaymentDetails) || 'N/A'}</span></p>
+                            <p class="text-gray-600 text-sm ${state.trackingDiscountApplied ? 'text-green-600 font-semibold' : 'hidden'}">🎉 Discount Applied to this order!</p>
+                        </div>
+                        
+                        <p class="text-sm text-gray-500 mb-8">Status updates are simulated to update every 12 seconds in real-time.</p>
+
+                        <div class="relative pl-5">
+                            ${statusTimeline}
+                        </div>
+
+                        ${state.orderStatus === 'Delivered' ? `
+                            <div class="text-center mt-6 p-4 bg-green-100 text-green-700 rounded-lg">
+                                <p class="font-bold text-xl">Enjoy your meal! 😋</p>
+                                <button onclick="navigate('browse')" class="mt-3 bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-4 rounded-lg transition duration-300">
+                                    Place Another Order
+                                </button>
+                            </div>
+                        ` : ''}
+                    </div>
+                </div>
+            `;
+        };
+        
+        /**
+         * Renders the previous orders page.
+         */
+        const renderPreviousOrders = () => {
+            if (state.isFetchingOrders) {
+                 return `
+                    <div class="flex items-center justify-center h-full min-h-[50vh] p-6 text-xl text-gray-600 font-semibold">
+                        <svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-orange-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        Loading Previous Orders...
+                    </div>
+                `;
+            }
+
+            if (state.previousOrders.length === 0) {
+                 return `
+                    <div class="p-8 max-w-xl mx-auto text-center min-h-[50vh] flex flex-col justify-center">
+                        <h2 class="text-3xl font-bold text-gray-800 mb-4">No Order History Found</h2>
+                        <p class="text-gray-500 mb-6">It looks like you haven't placed any orders yet.</p>
+                        <button onclick="navigate('browse')" class="bg-orange-600 hover:bg-orange-700 text-white font-semibold py-3 px-6 rounded-lg transition duration-300 shadow-lg max-w-xs mx-auto">
+                            Place Your First Order
+                        </button>
+                    </div>
+                `;
+            }
+            
+            const orderCards = state.previousOrders.map(order => {
+                const restaurant = restaurants.find(r => r.id === order.restaurantId);
+                const restaurantName = restaurant ? restaurant.name : 'Unknown Restaurant';
+                const statusColor = order.status === 'Delivered' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700';
+                
+                return `
+                    <div class="bg-white p-5 rounded-xl shadow-lg border border-gray-100 space-y-3">
+                        <div class="flex justify-between items-start border-b pb-3">
+                            <div>
+                                <p class="text-lg font-bold text-gray-800">Order #${order.id.substring(0, 8)}</p>
+                                <p class="text-sm text-gray-500">Placed on: ${order.timestamp.toLocaleDateString()} at ${order.timestamp.toLocaleTimeString()}</p>
+                            </div>
+                            <span class="px-3 py-1 text-xs font-semibold rounded-full ${statusColor}">
+                                ${order.status}
+                            </span>
+                        </div>
+                        
+                        <div class="space-y-1">
+                            <p class="font-semibold text-orange-600">${restaurantName}</p>
+                            <p class="text-sm text-gray-700">${order.items.length} Item(s) | Total: <span class="font-bold">₹${order.total.toFixed(2)}</span></p>
+                            <p class="text-xs text-gray-500">Delivery to: ${order.fullAddress}</p>
+                        </div>
+                        
+                        <div class="flex justify-end pt-2">
+                             <button onclick="navigate('tracking', { orderId: '${order.id}' })"
+                                class="text-sm font-semibold text-blue-600 hover:text-blue-700 transition">
+                                View Tracking & Details &rarr;
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+
+            return `
+                <div class="p-4 sm:p-8 max-w-xl mx-auto">
+                    <h2 class="text-3xl font-extrabold text-gray-800 mb-6 border-b pb-4">My Previous Orders (${state.previousOrders.length})</h2>
+                    <div class="space-y-4">
+                        ${orderCards}
+                    </div>
+                </div>
+            `;
+        };
+
+
+        /**
+         * The main rendering function to update the content based on the current state.
+         */
+        const render = () => {
+            const appContent = document.getElementById('app-content');
+            const navContainer = document.getElementById('nav-container');
+
+            // Render Navigation
+            navContainer.innerHTML = renderNav();
+
+            if (!state.isAuthReady && state.currentPage !== 'login' && state.currentPage !== 'register' && state.currentPage !== 'forgotPassword') {
+                appContent.innerHTML = `
+                    <div class="flex items-center justify-center h-full min-h-[50vh] p-6 text-xl text-gray-600 font-semibold">
+                        <svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-orange-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        Initializing Local App...
+                    </div>
+                `;
+                return;
+            }
+
+            switch (state.currentPage) {
+                case 'login':
+                    appContent.innerHTML = renderLogin();
+                    break;
+                case 'register':
+                    appContent.innerHTML = renderRegister();
+                    break;
+                case 'forgotPassword':
+                    appContent.innerHTML = renderForgotPassword();
+                    break;
+                case 'browse':
+                    appContent.innerHTML = renderBrowse();
+                    break;
+                case 'cart':
+                    appContent.innerHTML = renderCart();
+                    break;
+                case 'checkout':
+                    appContent.innerHTML = renderCheckout();
+                    break;
+                case 'tracking':
+                    appContent.innerHTML = renderTracking();
+                    break;
+                case 'previousOrders':
+                    appContent.innerHTML = renderPreviousOrders();
+                    break;
+                default:
+                    appContent.innerHTML = `
+                        <div class="p-8 text-center text-red-500">Page not found. <button onclick="navigate('browse')">Go Home</button></div>
+                    `;
+            }
+        };
+
+        // Initialize on window load
+        window.onload = () => {
+            initializeLocalApp();
+        };
+
+        // Expose functions globally so they can be called from HTML onclick attributes
+        window.navigate = navigate;
+        window.placeOrder = placeOrder;
+        
+        // Expose cart functions globally
+        // No need to redeclare: window.addToCart = window.addToCart;
+        
+        // Expose all other necessary functions globally
+        window.updateFullName = updateFullName;
+        window.updateAddress = updateAddress;
+        window.updateCity = updateCity;
+        window.updatePincode = updatePincode;
+        window.updateDeliveryPhone = updateDeliveryPhone;
+        window.updatePaymentDetails = updatePaymentDetails;
+        window.updateSelectedPaymentMethod = updateSelectedPaymentMethod;
+        window.updateDiscountCode = updateDiscountCode;
+        window.applyDiscount = applyDiscount;
+        window.updateLoginUserId = updateLoginUserId;
+        window.updateLoginPassword = updateLoginPassword;
+        window.updateRegisterFullName = updateRegisterFullName;
+        window.updateRegisterUserId = updateRegisterUserId;
+        window.updateRegisterPassword = updateRegisterPassword;
+        window.updateForgotMobileNumber = updateForgotMobileNumber;
+        window.updateOtpInput = updateOtpInput;
+        window.handleLogin = handleLogin;
+        window.handleRegister = handleRegister;
+        window.sendOtp = sendOtp;
+        window.verifyOtp = verifyOtp;
+
+    </script>
+</head>
+<body class="min-h-screen">
+    <!-- Message Container for custom alerts -->
+    <div id="message-container"></div>
+
+    <!-- Navigation Bar -->
+    <div id="nav-container"></div>
+
+    <!-- Main Content Area -->
+    <main id="app-content" class="pb-20"></main>
+
+    <footer class="text-center text-xs text-gray-400 p-3 bg-white border-t fixed bottom-0 w-full">
+        Gourmet Go App | Designed with Tailwind CSS.
+    </footer>
+</body>
+</html>
